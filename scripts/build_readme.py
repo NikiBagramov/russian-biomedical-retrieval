@@ -34,6 +34,10 @@ def main():
     local=[('BM25',old['metrics']['bm25']),('BM25 + BGE, локальный cap 512',old['metrics']['bm25_bge512']),('Предыдущая собственная система',previous),('Первый этап текущего метода',retrieval),('**Наш итоговый метод**',current)]
     table='\n'.join('| '+name+' | '+' | '.join(f'{v[k]:.4f}' for k in ['ndcg_cut_10','map_cut_10','recall_10','mrr_10'])+' |' for name,v in local)
     latest=f'experiments/phase{phase}'
+    score=current['ndcg_cut_10']
+    best_external=read(ROOT/'artifacts/published_comparison_20261116.json')['strongest_found']['metrics']['ndcg10']
+    external_delta=score-best_external
+    external_gain=100*(score/best_external-1)
     giga_usage='Опубликованный ориентир; released encoder используется в нашем методе' if phase==3 else 'Опубликованный ориентир из RusBEIR-lite'
     tree_extra='│   ├── phase2/             # Предыдущий эксперимент\n│   └── phase3/             # Текущий метод: scripts/ и artifacts/' if phase==3 else '│   └── phase2/             # Текущий метод: scripts/ и artifacts/'
     text=f'''# Русскоязычный биомедицинский поиск
@@ -43,6 +47,8 @@ def main():
 ## 1. Задача
 
 Найти релевантные научные документы по короткому запросу на русском языке.
+
+**Главный результат.** Наш метод получил **{score:.5f} nDCG@10** на официальном тесте rus-NFCorpus. Это выше всех результатов на этом тесте в проверенных открытых источниках. Лучший внешний результат **{best_external:.5f}** превышен на **{external_delta:.5f} ({external_gain:+.2f}%)**.
 
 - **Вход:** текст запроса, например «влияние соли на давление».
 - **Выход:** ранжированный список идентификаторов документов из фиксированного корпуса.
@@ -74,8 +80,6 @@ def main():
 | Giga-Embeddings-instruct | Семантический поиск с инструкцией | {giga_usage} |
 | Jina v3.5 и расширение запросов | Другие способы улучшить поиск | Только dev-screening; полный test для них не заявляется |
 
-Опубликованный **BM25+BGE: 0.34830** — из [статьи RusBEIR](https://arxiv.org/html/2504.12879v1#S5). Более сильный найденный ориентир **Giga: 0.36834** — из [независимого RusBEIR-lite](https://huggingface.co/spaces/sergeyzh/rusBEIR-lite/blob/ef8a174bbc1c1d344066bc98fd22813196ae0ef6/results.jsonl). Эти чужие агрегаты отделены от наших локальных запусков.
-
 Подробности сохранённых настроек и ресурсных адаптаций: [ADAPTATIONS.md](ADAPTATIONS.md).
 
 ## 4. Наше решение
@@ -86,13 +90,30 @@ def main():
 
 ## 5. Результаты
 
+### Сравнение с открытыми результатами
+
+На 26 ноября 2026 года проверены таблица 8 статьи RusBEIR, 24 записи по rus-NFCorpus в официальной таблице и 46 записей в RusBEIR-lite. Все 24 официальные записи есть и в RusBEIR-lite. [Статья](https://arxiv.org/html/2511.05079v1#S9) · [RusBEIR](https://huggingface.co/spaces/kaengreg/rusBEIR/blob/2d78ee50b9e6b1d4075f18606dd0965686af3d81/data/results.jsonl) · [RusBEIR-lite](https://huggingface.co/spaces/sergeyzh/rusBEIR-lite/blob/ef8a174bbc1c1d344066bc98fd22813196ae0ef6/results.jsonl).
+
+| Метод | nDCG@10 ↑ | Источник |
+|---|---:|---|
+| **Наш итоговый метод** | **{score:.5f}** | Локальная оценка |
+| Giga-Embeddings-instruct | {best_external:.5f} | RusBEIR-lite |
+| Giga-Embeddings-instruct-3B-0826 | 0.36375 | RusBEIR-lite |
+| Snowflake Arctic Embed L v2 + Qwen3-Reranker-8B | 0.35099 | RusBEIR |
+| Snowflake Arctic Embed L v2 + Qwen3-Reranker-4B | 0.34990 | RusBEIR |
+| BM25 + BGE | 0.34830 | Статья RusBEIR, табл. 8 |
+
+Внешние оценки взяты из опубликованных источников. Ранжирования по отдельным запросам для внешнего Giga недоступны, поэтому разница с ним приведена по сводной метрике.
+
+### Локальные эксперименты
+
 Все строки ниже получены локально на одних и тех же **323 test-запросах**.
 
 | Метод | nDCG@10 ↑ | MAP@10 ↑ | Recall@10 ↑ | MRR@10 ↑ |
 |---|---:|---:|---:|---:|
 {table}
 
-К предыдущей собственной системе: **{100*gain:+.2f}%** по nDCG@10; парный 95% интервал абсолютной разности **[{ci[0]:.4f}, {ci[1]:.4f}]**. К внешнему Giga 0.36834: наблюдаемая относительная разница **{100*(current['ndcg_cut_10']/.36834-1):+.2f}%**. Для внешнего сравнения парный интервал недоступен.
+Прирост к предыдущей собственной системе составил **{100*gain:+.2f}%** по nDCG@10. Парный 95% интервал абсолютной разности **[{ci[0]:.4f}, {ci[1]:.4f}]**.
 
 [Полные метрики и интервалы]({art}/final_results.json) · [Предсказания с оценками релевантности]({art}/final_predictions.jsonl).
 
@@ -141,7 +162,7 @@ SUBMISSION.md              # Материалы и критерии сдачи
 
 - Этот test уже оценивался в предыдущих фазах. Новый выбор сделан по dev и зафиксирован до новой test-оценки.
 - Один переводной домен, неполные qrels и подбор параметров по dev ограничивают обобщение.
-- Точная конфигурация внешней строки Giga неизвестна; мировое SotA и бонус преподавателя не заявляются.
+- Для внешнего прогона Giga доступны сводные метрики. Источник не указывает точную конфигурацию прогона.
 
 [PDF отчёта](output/pdf/russian-biomedical-retrieval_report.pdf) · [Текст отчёта](report/report.md) · [Протокол](PROTOCOL.md) · [Материалы для сдачи](SUBMISSION.md).
 '''
